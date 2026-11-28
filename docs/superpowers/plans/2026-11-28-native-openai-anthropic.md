@@ -33,10 +33,10 @@
 - [x] Configure `endpoints.openAI.models` with `gpt-6-luna`, `gpt-5.6`, `gpt-5.5`, `gpt-5.4-mini`, `gpt-5.3-codex`, `gpt-4.1`, and `gpt-4o-mini`.
 - [x] Configure `endpoints.anthropic.models` with `claude-fable-5-1`, `claude-opus-5`, `claude-sonnet-5`, `claude-sonnet-4-6`, and `claude-haiku-5-5`.
 - [x] Set `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` to `user_provided` in the `librechat` service environment.
-- [x] Add `openAI` and `anthropic` under `modelSpecs.addedEndpoints`; leave existing specs intact.
+- [x] Add `openAI` and `anthropic` under `modelSpecs.addedEndpoints` alongside `DevOps-Agent`, `Ollama Qwen`, `OpenRouter`, `groq`, `Huggingface`, and `agents`; leave existing specs intact.
 - [x] Validate YAML parsing and `docker compose -f docker-compose.yml -f docker-compose.librechat.yml config --quiet`.
 - [x] Restart only LibreChat and confirm its health endpoint responds.
 
 ## Execution result
 
-`docker compose ... config --quiet`, Ruby YAML assertions, and `git diff --check` passed. LibreChat restarted and reported healthy. A read-only review found no provider configuration or model picker visibility issues.
+`docker compose ... config --quiet`, Ruby YAML assertions, and `git diff --check` passed. LibreChat restarted and reported healthy. The initial allow-list hid the existing custom providers and marketplace endpoint; they were restored to `modelSpecs.addedEndpoints`.

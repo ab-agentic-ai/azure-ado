@@ -18,7 +18,7 @@ Make OpenAI and Anthropic models selectable in AChat, with every user supplying 
 
 ## Implementation choice
 
-Add native endpoint model lists in LibreChat's YAML configuration, set `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` to `user_provided` in the LibreChat container environment, and expose `openAI` and `anthropic` through `modelSpecs.addedEndpoints`. Restart the LibreChat service and verify the Compose configuration and service health.
+Add native endpoint model lists in LibreChat's YAML configuration, set `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` to `user_provided` in the LibreChat container environment, and expose both providers through `modelSpecs.addedEndpoints` alongside every existing custom endpoint and the agents endpoint. Restart the LibreChat service and verify the Compose configuration and service health.
 
 ## Alternatives considered
 

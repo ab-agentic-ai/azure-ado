@@ -188,6 +188,12 @@ modelSpecs:
   addedEndpoints:
     - openAI
     - anthropic
+    - DevOps-Agent
+    - Ollama Qwen
+    - OpenRouter
+    - groq
+    - Huggingface
+    - agents
   list:
     - name: devops-agent
       label: DevOps-Agent
