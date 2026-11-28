@@ -67,6 +67,8 @@ services:
       PORT: "3080"
       NODE_ENV: production
       APP_TITLE: AChat
+      OPENAI_API_KEY: user_provided
+      ANTHROPIC_API_KEY: user_provided
       GOOGLE_KEY: ${GOOGLE_KEY:?Set GOOGLE_KEY in .env to enable Gemini}
       GOOGLE_MODELS: ${GOOGLE_MODELS:-gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash-lite,gemini-3.6-flash,gemini-3.8-flash}
       MONGO_URI: mongodb://librechat-mongodb:27017/LibreChat

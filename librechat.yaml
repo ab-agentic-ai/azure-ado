@@ -1,6 +1,22 @@
 version: 1.3.19
 cache: true
 endpoints:
+  openAI:
+    models:
+      - gpt-6-luna
+      - gpt-5.6
+      - gpt-5.5
+      - gpt-5.4-mini
+      - gpt-5.3-codex
+      - gpt-4.1
+      - gpt-4o-mini
+  anthropic:
+    models:
+      - claude-fable-5-1
+      - claude-opus-5
+      - claude-sonnet-5
+      - claude-sonnet-4-6
+      - claude-haiku-5-5
   custom:
     - name: DevOps-Agent
       apiKey: user_provided
@@ -169,6 +185,9 @@ interface:
 
 modelSpecs:
   prioritize: false
+  addedEndpoints:
+    - openAI
+    - anthropic
   list:
     - name: devops-agent
       label: DevOps-Agent
