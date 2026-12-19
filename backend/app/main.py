@@ -18,12 +18,15 @@ from starlette.responses import Response, StreamingResponse
 from .ado import AdoClient, AdoError, COMPOSITES, TOPICS, detect_topic, requires_project
 from .memory import (
     clear_agent_issue,
+    forget_all,
     forget_preferences,
     learn_preferences,
+    memory_summary,
     read_context,
     read_preferences,
     remember_agent_issue,
     remember_context,
+    set_memory_enabled,
 )
 
 app = FastAPI(title="ADO-MCP", version="0.1.0", description="Read-only Azure DevOps compliance assistant")
@@ -246,6 +249,42 @@ async def qwen_chat_completions(
         raise HTTPException(status_code=400, detail="The latest user message must contain text.")
 
     user_id = body.user or x_user_identifier
+    if re.search(r"\b(what|show|list)\b.{0,35}\b(learned|remember(?:ed)?)\b.{0,25}\b(about me|my preferences|my context)\b", latest_prompt, re.IGNORECASE):
+        summary = memory_summary(user_id)
+        if not summary["enabled"]:
+            answer = "Personal learning is off for this account. I do not have saved memory to apply."
+        elif summary["items"]:
+            answer = "Personal learning is on. I have saved only these limited hints for your account:\n\n" + "\n".join(
+                f"- {item}" for item in summary["items"]
+            ) + "\n\nI do not save chat text, assistant answers, credentials, or ADO result sets in this memory."
+        else:
+            answer = "Personal learning is on, but I have not saved any hints for your account yet. I do not save chat text, assistant answers, credentials, or ADO result sets in this memory."
+        return qwen_fixed_completion(body, model, answer)
+
+    if re.search(r"\b(disable|stop|turn off)\b.{0,30}\b(memory|learning|remembering)\b|\bdon['’]?t\s+(?:learn|remember|store)\b", latest_prompt, re.IGNORECASE):
+        if user_id:
+            forget_all(user_id)
+            answer = "Personal learning is now off for this account. Saved memory was cleared."
+        else:
+            answer = "This request has no user identity, so nothing is saved to persistent personal memory. Sign in to manage an account's memory settings."
+        return qwen_fixed_completion(body, model, answer)
+
+    if re.search(r"\b(enable|turn on|resume)\b.{0,30}\b(memory|learning)\b", latest_prompt, re.IGNORECASE):
+        if user_id:
+            set_memory_enabled(user_id, True)
+            answer = "Personal learning is on for this account. Only limited preference and ADO follow-up hints may be saved; raw chats, credentials, assistant answers, and ADO result sets are excluded."
+        else:
+            answer = "This request has no user identity, so personal memory cannot be enabled or persisted. Sign in to manage an account's memory settings."
+        return qwen_fixed_completion(body, model, answer)
+
+    if re.search(r"\b(forget|clear|delete)\b.{0,55}\b(everything|all|what you know|what you learned)\b.{0,35}\b(memory|learned|learning|about me)?\b", latest_prompt, re.IGNORECASE):
+        if user_id:
+            forget_all(user_id)
+            answer = "Saved personal memory was cleared and learning is now off for this account."
+        else:
+            answer = "This request has no user identity, so no persistent personal memory is saved for it."
+        return qwen_fixed_completion(body, model, answer)
+
     if re.search(r"\b(forget|clear|delete)\b.{0,40}\b(my )?(learned )?(style )?preferences\b", latest_prompt, re.IGNORECASE):
         forget_preferences(user_id)
     else:
@@ -717,5 +756,25 @@ async def chat_completions(body: CompletionRequest, authorization: str | None = 
         "object": "chat.completion",
         "created": created,
         "model": body.model,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+    }
+
+
+def qwen_fixed_completion(body: QwenCompletionRequest, model: str, content: str):
+    """Return a deterministic memory-control answer in OpenAI-compatible shape."""
+    completion_id = "chatcmpl-" + uuid.uuid4().hex
+    created = int(time.time())
+    if body.stream:
+        async def events():
+            yield completion_chunk(completion_id, created, model, {"role": "assistant"})
+            yield completion_chunk(completion_id, created, model, {"content": content})
+            yield completion_chunk(completion_id, created, model, {}, "stop")
+            yield "data: [DONE]\n\n"
+        return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return {
+        "id": completion_id,
+        "object": "chat.completion",
+        "created": created,
+        "model": model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
     }
