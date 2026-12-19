@@ -39,11 +39,12 @@ endpoints:
         X-User-Identifier: '{{LIBRECHAT_USER_ID}}'
       models:
         default:
+          - qwen3.5:4b
           - qwen3.5:9b
         fetch: false
       titleConvo: true
       titleModel: current_model
-      modelDisplayLabel: Qwen3.5 9B
+      modelDisplayLabel: Qwen3.5
     - name: OpenRouter
       apiKey: user_provided
       baseURL: https://openrouter.ai/api/v1
@@ -199,9 +200,15 @@ modelSpecs:
     - agents
   list:
     - name: qwen3-local
-      label: Qwen3.5 9B
-      description: Local Qwen3.5 9B model running through Ollama.
+      label: Qwen3.5 4B
+      description: Faster local Qwen3.5 4B model running through Ollama.
       default: true
+      preset:
+        endpoint: Ollama Qwen
+        model: qwen3.5:4b
+    - name: qwen3-9b
+      label: Qwen3.5 9B
+      description: Larger local Qwen3.5 9B model for more demanding prompts.
       preset:
         endpoint: Ollama Qwen
         model: qwen3.5:9b

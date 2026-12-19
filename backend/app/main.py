@@ -56,6 +56,11 @@ class QwenCompletionRequest(BaseModel):
     messages: list[dict] = Field(min_length=1, max_length=100)
     stream: bool = False
     user: str | None = None
+    temperature: float | None = None
+    top_p: float | None = None
+    max_tokens: int | None = None
+    max_completion_tokens: int | None = None
+    stop: str | list[str] | None = None
 
 
 @app.get("/api/health")
@@ -224,9 +229,15 @@ async def qwen_chat_completions(
     if scheme.lower() != "bearer" or credential.strip() != "local-qwen-memory":
         raise HTTPException(status_code=401, detail="Invalid local Qwen endpoint credential.")
 
-    model = os.getenv("OLLAMA_MODEL", "qwen3:1.7b")
-    if body.model not in {model, "qwen3-local"}:
+    default_model = os.getenv("OLLAMA_MODEL", "qwen3:1.7b")
+    allowed_models = {
+        item.strip()
+        for item in os.getenv("OLLAMA_ALLOWED_MODELS", default_model).split(",")
+        if item.strip()
+    }
+    if body.model not in allowed_models and body.model != "qwen3-local":
         raise HTTPException(status_code=404, detail="The requested local model is not configured.")
+    model = default_model if body.model == "qwen3-local" else body.model
 
     messages = [dict(message) for message in body.messages]
     latest_user = next((message for message in reversed(messages) if message.get("role") == "user"), None)
@@ -260,22 +271,52 @@ async def qwen_chat_completions(
         else:
             system["content"] = text_content(system.get("content")) + "\n\n" + "\n".join(guidance)
 
-    payload = body.model_dump(exclude={"user"})
-    payload["model"] = model
-    payload["messages"] = messages
+    options: dict = {"num_predict": body.max_completion_tokens or body.max_tokens or 2048}
+    if body.temperature is not None:
+        options["temperature"] = body.temperature
+    if body.top_p is not None:
+        options["top_p"] = body.top_p
+    if body.stop is not None:
+        options["stop"] = body.stop
+
+    # Use Ollama's native endpoint: its `think: false` control is not
+    # consistently honored through the OpenAI-compatible API by older servers.
+    payload = {
+        "model": model,
+        "messages": messages,
+        "stream": body.stream,
+        "think": False,
+        "options": options,
+    }
     base_url = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434/v1").rstrip("/")
+    api_root = base_url.removesuffix("/v1")
     client = httpx.AsyncClient(timeout=None if body.stream else httpx.Timeout(180.0, connect=5.0))
     try:
         if not body.stream:
-            response = await client.post(f"{base_url}/chat/completions", json=payload)
+            response = await client.post(f"{api_root}/api/chat", json=payload)
             await client.aclose()
+            if response.status_code < 400:
+                result = response.json()
+                answer = result.get("message", {}).get("content", "")
+                return {
+                    "id": "chatcmpl-" + uuid.uuid4().hex,
+                    "object": "chat.completion",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}],
+                    "usage": {
+                        "prompt_tokens": result.get("prompt_eval_count", 0),
+                        "completion_tokens": result.get("eval_count", 0),
+                        "total_tokens": result.get("prompt_eval_count", 0) + result.get("eval_count", 0),
+                    },
+                }
             return Response(
                 content=response.content,
                 status_code=response.status_code,
                 media_type=response.headers.get("content-type", "application/json"),
             )
 
-        request = client.build_request("POST", f"{base_url}/chat/completions", json=payload)
+        request = client.build_request("POST", f"{api_root}/api/chat", json=payload)
         upstream = await client.send(request, stream=True)
         if upstream.status_code >= 400:
             content = await upstream.aread()
@@ -283,15 +324,51 @@ async def qwen_chat_completions(
             await client.aclose()
             return Response(content=content, status_code=upstream.status_code, media_type=upstream.headers.get("content-type", "application/json"))
 
+        completion_id = "chatcmpl-" + uuid.uuid4().hex
+        created = int(time.time())
+
         async def relay():
             try:
-                async for chunk in upstream.aiter_raw():
-                    yield chunk
+                role_chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": model,
+                    "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
+                }
+                yield "data: " + json.dumps(role_chunk) + "\n\n"
+                async for line in upstream.aiter_lines():
+                    if not line:
+                        continue
+                    try:
+                        chunk = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    content = chunk.get("message", {}).get("content", "")
+                    if content:
+                        data = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model,
+                            "choices": [{"index": 0, "delta": {"content": content}, "finish_reason": None}],
+                        }
+                        yield "data: " + json.dumps(data, ensure_ascii=False) + "\n\n"
+                    if chunk.get("done"):
+                        data = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model,
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                        }
+                        yield "data: " + json.dumps(data) + "\n\n"
+                        yield "data: [DONE]\n\n"
             finally:
                 await upstream.aclose()
                 await client.aclose()
 
-        return StreamingResponse(relay(), media_type=upstream.headers.get("content-type", "text/event-stream"))
+        return StreamingResponse(relay(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
     except httpx.HTTPError as exc:
         await client.aclose()
         logger.warning("Local Qwen request failed: %s", type(exc).__name__)

@@ -93,9 +93,9 @@ spec:
                   name: librechat-runtime
                   key: LIBRECHAT_JWT_REFRESH_SECRET
             - name: DOMAIN_CLIENT
-              value: https://bathrooms-vids-recognised-committed.trycloudflare.com
+              value: https://invoice-mud-linda-tribute.trycloudflare.com
             - name: DOMAIN_SERVER
-              value: https://bathrooms-vids-recognised-committed.trycloudflare.com
+              value: https://invoice-mud-linda-tribute.trycloudflare.com
             - name: ADMIN_PANEL_URL
               value: http://localhost:13000
             - name: SESSION_COOKIE_SECURE

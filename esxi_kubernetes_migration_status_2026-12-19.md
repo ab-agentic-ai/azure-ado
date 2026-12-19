@@ -315,9 +315,10 @@ one parallel request, one loaded model, and no Ollama cloud access. Worker01
 has 8 vCPU and 48 GB RAM with no GPU; CPU inference is expected to be slower
 than GPU inference.
 
-The active model is `qwen3.5:9b`. The ADO API deployment points to
-`http://ollama:11434/v1` and has `OLLAMA_MODEL=qwen3.5:9b`. LibreChat's model
-configuration exposes `qwen3.5:9b` as **Qwen3.5 9B**. See `k8s/ollama.yaml`.
+The installed models are `qwen3.5:4b` and `qwen3.5:9b`. The ADO API defaults
+to `qwen3.5:4b` and accepts either model through its Qwen endpoint.
+LibreChat exposes both models and defaults new chats to **Qwen3.5 4B**; select
+**Qwen3.5 9B** for the larger model. See `k8s/ollama.yaml`.
 and tested. Ensure the Service DNS name and namespace work from
 `ai-platform-mcp`.
 
@@ -509,3 +510,33 @@ and configure a stable Cloudflare hostname.
   LibreChat so the Qwen3.5 9B option is available after refresh/sign-in.
 - LibreChat and ADO API rollouts both completed successfully. The model is
   stored on worker01; it is not downloaded into each application pod.
+
+## 16. Qwen3.5 response latency improvement — 19 December 2026
+
+- Qwen3.5 9B was taking several minutes on worker01's 8-core CPU because its
+  chat path spent time in the model's thinking output. A direct Ollama CLI
+  call with `--think=false` completed a one-word response promptly.
+- Updated `backend/app/main.py` so the Qwen proxy uses Ollama's native
+  `/api/chat` endpoint with `think: false`, then translates the stream into
+  LibreChat's expected OpenAI-compatible SSE format. Requests are capped at
+  2,048 generated tokens by default, while honoring an explicit UI token cap.
+- Rolled out the updated source through the `ado-api-qwen-fast` ConfigMap
+  mounted over `/app/app/main.py`; the ADO API rollout completed.
+- Verified the live Qwen proxy stream: HTTP 200, first token in 2.35 seconds,
+  complete response in 2.51 seconds for a one-word prompt. Longer code output
+  still takes longer because this worker has no GPU.
+
+## 17. Faster default model — 19 December 2026
+
+- Pulled `qwen3.5:4b` to the same persistent model volume; Ollama now has both
+  4B (3.3 GB) and 9B (6.6 GB) available.
+- Updated the Qwen API to accept the requested model from the configured
+  allowlist. Set `OLLAMA_MODEL=qwen3.5:4b` and
+  `OLLAMA_ALLOWED_MODELS=qwen3.5:4b,qwen3.5:9b`; the DevOps agent also uses
+  the 4B model for intent routing.
+- Updated the shared LibreChat configuration so new chats default to Qwen3.5
+  4B while Qwen3.5 9B remains selectable. Restarted LibreChat and ADO API.
+- Verified a short streamed 4B response through the live API: HTTP 200, first
+  token at 8.73 seconds (cold load), complete response at 8.82 seconds. A
+  warm model should avoid the cold-load delay; longer responses still depend
+  on the worker's CPU throughput.
