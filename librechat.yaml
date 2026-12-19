@@ -33,15 +33,17 @@ endpoints:
         - presence_penalty
         - frequency_penalty
     - name: Ollama Qwen
-      apiKey: ollama
-      baseURL: http://ollama:11434/v1/
+      apiKey: local-qwen-memory
+      baseURL: http://ado-mcp-api:8000/qwen/v1
+      headers:
+        X-User-Identifier: '{{LIBRECHAT_USER_ID}}'
       models:
         default:
-          - qwen3:1.7b
+          - qwen3.5:9b
         fetch: false
       titleConvo: true
       titleModel: current_model
-      modelDisplayLabel: Qwen3
+      modelDisplayLabel: Qwen3.5 9B
     - name: OpenRouter
       apiKey: user_provided
       baseURL: https://openrouter.ai/api/v1
@@ -188,6 +190,7 @@ modelSpecs:
   addedEndpoints:
     - openAI
     - anthropic
+    - google
     - DevOps-Agent
     - Ollama Qwen
     - OpenRouter
@@ -195,15 +198,16 @@ modelSpecs:
     - Huggingface
     - agents
   list:
+    - name: qwen3-local
+      label: Qwen3.5 9B
+      description: Local Qwen3.5 9B model running through Ollama.
+      default: true
+      preset:
+        endpoint: Ollama Qwen
+        model: qwen3.5:9b
     - name: devops-agent
       label: DevOps-Agent
       description: Read-only Azure DevOps assistant powered by the local Qwen router.
       preset:
         endpoint: DevOps-Agent
         model: devops-agent
-    - name: qwen3-local
-      label: Qwen3
-      description: Local Qwen3 1.7B model running through Ollama.
-      preset:
-        endpoint: Ollama Qwen
-        model: qwen3:1.7b

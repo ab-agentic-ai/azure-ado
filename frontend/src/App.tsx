@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Activity, ArrowUp, ArrowUpRight, Bot, Check, ChevronDown, CircleHelp, Command, Database, FolderGit2, KeyRound, LockKeyhole, MessageSquareText, PanelLeftClose, ShieldCheck, Sparkles, TerminalSquare, UsersRound, Workflow, X } from 'lucide-react'
+import { Activity, ArrowUp, ArrowUpRight, Bot, Check, ChevronDown, CircleHelp, Command, Database, FolderGit2, KeyRound, LockKeyhole, MessageSquareText, PanelLeftClose, ShieldCheck, Sparkles, UsersRound, Workflow, X } from 'lucide-react'
 
 type Reply = { answer: string; data?: Record<string, unknown>[]; error?: boolean; suggestions?: string[]; truncated?: boolean }
 type Message = { role: 'user' | 'assistant'; text: string; data?: Record<string, unknown>[]; error?: boolean; time: string }
@@ -25,8 +25,9 @@ export default function App() {
   const [apiBase, setApiBase] = useState(window.ADO_MCP_CONFIG?.apiBaseUrl || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000')
   const [organization, setOrganization] = useState('ab-org')
   const [project, setProject] = useState('')
-  const [mode, setMode] = useState<'pat' | 'sso'>('pat')
+  const [mode, setMode] = useState<'pat' | 'bearer'>('pat')
   const [pat, setPat] = useState('')
+  const [bearerToken, setBearerToken] = useState('')
   const [messages, setMessages] = useState<Message[]>([initialMessage])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
@@ -52,8 +53,11 @@ export default function App() {
     try {
       if (!organization.trim()) throw new Error('Add your Azure DevOps organization in Connection settings first.')
       if (mode === 'pat' && !pat) throw new Error('Enter a PAT in Connection settings first.')
+      if (mode === 'bearer' && !bearerToken) throw new Error('Enter an OAuth access token in Connection settings first.')
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (mode === 'bearer') headers.Authorization = `Bearer ${bearerToken}`
       const response = await fetch(`${apiBase.replace(/\/$/, '')}/api/chat`, {
-        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', credentials: 'include', headers,
         body: JSON.stringify({ prompt, organization, project: project || null, auth: { mode, ...(mode === 'pat' ? { pat } : {}) } }),
       })
       const result = await response.json() as Reply
@@ -63,7 +67,7 @@ export default function App() {
     } catch (err) {
       setMessages(prev => [...prev, { role: 'assistant', text: err instanceof Error ? err.message : 'Something went wrong.', error: true, time: timeLabel() }])
       setConnected(false)
-    } finally { setBusy(false); setPat('') }
+    } finally { setBusy(false); setPat(''); setBearerToken('') }
   }
 
   return <div className="shell">
@@ -114,8 +118,8 @@ export default function App() {
       <div className="section-label">AZURE DEVOPS</div>
       <label className="field-label" htmlFor="organization">ORGANIZATION</label><div className="input-prefix"><span>dev.azure.com/</span><input id="organization" value={organization} onChange={e => setOrganization(e.target.value)} placeholder="your-org" /></div>
       <label className="field-label" htmlFor="project">PROJECT <span className="optional">OPTIONAL</span></label><input id="project" className="field" value={project} onChange={e => setProject(e.target.value)} placeholder="Project name" />
-      <div className="section-label auth-label">AUTHENTICATION</div><div className="auth-toggle"><button className={mode === 'pat' ? 'selected' : ''} onClick={() => setMode('pat')}><KeyRound size={14} /> PAT</button><button className={mode === 'sso' ? 'selected' : ''} onClick={() => setMode('sso')}><ShieldCheck size={14} /> CLI SSO</button></div>
-      {mode === 'pat' ? <><label className="field-label" htmlFor="pat">PERSONAL ACCESS TOKEN</label><input id="pat" className="field" type="password" autoComplete="off" value={pat} onChange={e => setPat(e.target.value)} placeholder="Paste token when ready" /><div className="field-hint"><LockKeyhole size={12} /> Used only for your next request, then cleared.</div></> : <div className="sso-info"><TerminalSquare size={16} /><span>Sign in on your Mac mini with <code>az login</code>. The local Docker agent reads that session.</span></div>}
+      <div className="section-label auth-label">AUTHENTICATION</div><div className="auth-toggle"><button className={mode === 'pat' ? 'selected' : ''} onClick={() => setMode('pat')}><KeyRound size={14} /> PAT</button><button className={mode === 'bearer' ? 'selected' : ''} onClick={() => setMode('bearer')}><ShieldCheck size={14} /> OAuth token</button></div>
+      {mode === 'pat' ? <><label className="field-label" htmlFor="pat">PERSONAL ACCESS TOKEN</label><input id="pat" className="field" type="password" autoComplete="off" value={pat} onChange={e => setPat(e.target.value)} placeholder="Paste token when ready" /><div className="field-hint"><LockKeyhole size={12} /> Used only for your next request, then cleared.</div></> : <><label className="field-label" htmlFor="bearer-token">AZURE DEVOPS OAUTH ACCESS TOKEN</label><input id="bearer-token" className="field" type="password" autoComplete="off" value={bearerToken} onChange={e => setBearerToken(e.target.value)} placeholder="Paste token when ready" /><div className="field-hint"><LockKeyhole size={12} /> Sent in the Authorization header for this request, then cleared. It is not saved in browser storage.</div></>}
       <div className="settings-divider" />
       <div className="scope-heading"><span>AVAILABLE INSPECTIONS</span><span>06</span></div>
       <div className="scope-list">{capabilities.map((item, index) => <div className="scope-item" key={item.label}><span className="scope-number">0{index + 1}</span><span>{item.label}</span><Check size={14} /></div>)}</div>

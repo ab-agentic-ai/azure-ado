@@ -9,10 +9,8 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from azure.identity import AzureCliCredential
 
 API_VERSION = "7.1"
-RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"
 PROJECT_NAMESPACE = "52d39943-cb85-4d7f-8fa8-c6baac873819"
 LIBRARY_NAMESPACE = "b7e84409-6553-448a-bbb2-af228e07cbeb"
 PAGE_SIZE = 100
@@ -24,24 +22,28 @@ class AdoError(RuntimeError):
 
 
 class AdoClient:
-    def __init__(self, organization: str, mode: str, pat: str | None = None):
+    def __init__(
+        self,
+        organization: str,
+        mode: str,
+        pat: str | None = None,
+        bearer_token: str | None = None,
+    ):
         self.organization = organization.strip().rstrip("/")
         if not self.organization:
             raise AdoError("Enter an Azure DevOps organization name.")
         self.base = f"https://dev.azure.com/{quote(self.organization, safe='')}"
         if mode == "pat":
             if not pat:
-                raise AdoError("Enter a PAT or choose Azure CLI SSO.")
+                raise AdoError("Enter your Azure DevOps PAT.")
             token = base64.b64encode(f":{pat}".encode()).decode()
             self.headers = {"Authorization": f"Basic {token}"}
-        elif mode == "sso":
-            try:
-                token = AzureCliCredential().get_token(RESOURCE + "/.default").token
-            except Exception as exc:
-                raise AdoError("Azure CLI SSO is unavailable. Run `az login` on the Mac mini and restart the container.") from exc
-            self.headers = {"Authorization": f"Bearer {token}"}
+        elif mode == "bearer":
+            if not bearer_token:
+                raise AdoError("Enter your Azure DevOps OAuth access token.")
+            self.headers = {"Authorization": f"Bearer {bearer_token}"}
         else:
-            raise AdoError("Choose PAT or Azure CLI SSO authentication.")
+            raise AdoError("Choose PAT or OAuth access-token authentication.")
 
     async def request(self, method: str, path: str, params: dict[str, Any] | None = None, json_body: Any = None) -> Any:
         query = {"api-version": API_VERSION, **(params or {})}
@@ -64,7 +66,7 @@ class AdoClient:
                 await asyncio.sleep(delay)
         assert response is not None
         if response.status_code == 401:
-            raise AdoError("Azure DevOps rejected the credentials. Check the PAT or refresh `az login`.")
+            raise AdoError("Azure DevOps rejected the credentials. Check that your PAT or OAuth access token is valid and has not expired.")
         if response.status_code == 403:
             raise AdoError("Your Azure DevOps identity does not have permission to read this resource.")
         if response.status_code == 404:
@@ -117,9 +119,9 @@ class AdoClient:
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.get(url, params=query, headers=self.headers)
         if response.status_code == 401:
-            raise AdoError("Azure DevOps rejected the credentials. Check the PAT.")
+            raise AdoError("Azure DevOps Graph rejected the credentials. Check that your PAT or OAuth access token is valid and has not expired.")
         if response.status_code == 403:
-            raise AdoError("Your PAT needs Azure DevOps Graph read access to list project groups and members.")
+            raise AdoError("Your Azure DevOps identity needs Graph read access to list project groups and members.")
         if response.status_code == 404:
             raise AdoError("The Azure DevOps Graph resource was not found.")
         if response.is_error:

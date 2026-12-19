@@ -25,6 +25,12 @@ For details, ask `pipeline project settings in Agentic-Ai`, `permission groups i
 
 Qwen selects an operation from a fixed allowlist and helps resolve follow-up context. The Python backend validates the selection, makes the REST calls, and renders the returned ADO data; Qwen cannot choose arbitrary URLs, run shell commands, or modify ADO. Explicit resource names and named report requests also have deterministic routing if Qwen is unavailable. The model does not train on conversations. Only a small local project/topic hint is remembered; ADO result sets are not persisted in that memory.
 
+### Automatic Qwen preferences
+
+The Qwen chat endpoint passes through the local API, which automatically learns only two per-user response preferences from explicit wording: concise/detailed answers and Markdown/plain-text formatting. It stores only those fixed category values, a hash of the LibreChat user ID, and an update timestamp in the local SQLite memory file. It never stores prompt text, assistant responses, or model-generated free-form memories. Messages resembling common credential patterns are excluded from preference learning. Say `forget my preferences` to clear the saved preference values. This changes response style; it does not fine-tune Qwen or change its weights.
+
+LibreChat still saves regular conversation history in MongoDB. The preference-memory protection does not redact or prevent secret-like text from being stored in that chat history. Avoid entering passwords, PATs, API keys, or other credentials into chat; strict prevention across all chat history and providers would require a separate input-redaction or ephemeral-chat policy.
+
 ### Automatic recovery and learning
 
 The agent retries transient network errors and ADO throttling/server responses at most twice, honoring a bounded `Retry-After`. Identity responses are normalized whether ADO returns a list or a wrapped object; if identity lookup still fails, permission rows remain available with an unresolved-identity label instead of crashing the whole response. Unexpected parser/API failures are caught and shown as readable errors rather than provider HTTP 500s.
@@ -70,7 +76,7 @@ docker compose -f docker-compose.yml -f docker-compose.librechat.yml --profile l
 
 ## Local open model
 
-**Qwen3 1.7B** runs in a local Ollama container. It interprets ADO requests and recent conversation context; the adapter executes only whitelisted read-only ADO queries using the PAT supplied to DevOps-Agent and renders the exact returned rows in readable tables. DevOps-Agent also keeps a small local memory of each user's most recently selected project and query type, so follow-ups in a new chat can use that context. It does not train or change model weights, and it does not store ADO result sets in this memory. This memory is stored in the ignored `.secrets/devops-agent-memory.sqlite3` file. No provider account or API key is needed, and ADO data stays on the Mac. In Docker Desktop on macOS, inference is CPU-only and may be slower than a hosted model. Review important permission/security interpretations against the exact table.
+**Qwen3 1.7B** runs in a local Ollama container. It interprets ADO requests and recent conversation context; the adapter executes only whitelisted read-only ADO queries using the PAT supplied to DevOps-Agent and renders the exact returned rows in readable tables. DevOps-Agent keeps a small local project/topic hint for follow-ups and Qwen keeps only fixed response-style preference categories; neither memory stores ADO result sets, prompts, or responses. These memories are stored in the ignored `.secrets/devops-agent-memory.sqlite3` file. Qwen does not train or change model weights. No provider account or API key is needed, and ADO data stays on the Mac. In Docker Desktop on macOS, inference is CPU-only and may be slower than a hosted model. Review important permission/security interpretations against the exact table.
 
 Qwen3 is also exposed as a selectable **Qwen3 (Local)** model in LibreChat. Use that model to create a LibreChat Agent and add the built-in **Web Search** tool in the Agent Builder. Web search is configured with LibreChat's keyless public Keenable provider; search terms and public page content are sent to that service when the tool is used. DevOps-Agent remains the ADO-connected endpoint.
 
@@ -78,7 +84,7 @@ The Qwen3 1.7B model is about 1.4 GB and licensed under Apache 2.0. See [Ollama'
 
 Create a PAT with only the Azure DevOps read scopes needed for the resources you inspect. Do not put the PAT in the repository or `.env`.
 
-The default organization is `ab-org`; set `ADO_ORGANIZATION` in `.env` if needed. LibreChat uses this user's PAT. The existing `/api/chat` route still supports PAT or Azure CLI SSO for the legacy local frontend.
+The default organization is `ab-org`; set `ADO_ORGANIZATION` in `.env` if needed. LibreChat's DevOps-Agent endpoint accepts the user's PAT as its endpoint API key. The legacy local frontend supports either a PAT or a per-request Azure DevOps OAuth access token. The OAuth token is sent in the `Authorization` header and cleared from the UI after each request; the service does not persist or log it. The service does not rely on a shared Azure CLI login.
 
 ## Stop and restart
 
@@ -97,7 +103,7 @@ GitHub Pages is not used for LibreChat. The UI needs the LibreChat server and da
 ## API
 
 - `GET /api/health` — FastAPI liveness
-- `POST /api/chat` — legacy JSON chat route (PAT or Azure CLI SSO)
+- `POST /api/chat` — legacy JSON chat route (PAT in the request body or OAuth access token in the `Authorization: Bearer` header)
 - `GET /v1/models` and `POST /v1/chat/completions` — internal OpenAI-compatible routes used by LibreChat
 
 The API is read-only. Individual collection calls are capped at 500 records; composite reports show a short sample. Variable values, service connection credentials, secret-bearing configuration, and pipeline logs are not returned.

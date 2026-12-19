@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: librechat-rag
+  namespace: ai-platform-data
+  labels:
+    app: librechat-rag
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: librechat-rag
+  template:
+    metadata:
+      labels:
+        app: librechat-rag
+    spec:
+      containers:
+        - name: rag-api
+          image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          env:
+            - name: DB_HOST
+              value: postgresql
+            - name: DB_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: librechat_rag
+            - name: POSTGRES_USER
+              value: librechat
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgresql-credentials
+                  key: password
+            - name: RAG_PORT
+              value: "8000"
+            - name: OPENAI_API_KEY
+              value: user_provided
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker-01
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: librechat-rag
+  namespace: ai-platform-data
+spec:
+  type: ClusterIP
+  selector:
+    app: librechat-rag
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP

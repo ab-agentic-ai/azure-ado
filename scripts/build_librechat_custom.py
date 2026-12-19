@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / ".cache" / "librechat-v0.8.9"
 PATCHES = ROOT / "scripts" / "librechat_patches"
-IMAGE = "ab-agentic-ai/librechat-composer:v0.8.9"
+IMAGE = os.getenv("LIBRECHAT_IMAGE_TAG", "ab-agentic-ai/librechat-composer:v0.8.9")
+PLATFORM = os.getenv("LIBRECHAT_BUILD_PLATFORM")
 TAG = "v0.8.9"
 
 
@@ -46,6 +48,26 @@ def apply_composer_picker_patch() -> None:
     shutil.copyfile(PATCHES / "AgenticResponseTheme.css", response_theme)
     shutil.copyfile(PATCHES / "AChatLogo.svg", logo)
     shutil.copyfile(PATCHES / "AChatLogo.svg", achat_icon)
+
+    # Keep AMD64-only runtime setup out of emulated build-time RUN steps on
+    # Apple Silicon. These binaries/environment settings remain in the image.
+    replace_once(
+        SOURCE / "Dockerfile",
+        "ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2\n",
+        "",
+    )
+    replace_once(
+        SOURCE / "Dockerfile",
+        "RUN uv --version\n",
+        "# uv is copied for runtime; do not execute the AMD64 binary under QEMU.\n",
+    )
+    replace_once(
+        SOURCE / "Dockerfile",
+        "    npm cache clean --force\n\n# Optional build metadata",
+        "    npm cache clean --force\n\n"
+        "ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2\n\n"
+        "# Optional build metadata",
+    )
 
     replace_once(
         index_html,
@@ -432,6 +454,7 @@ def main() -> None:
 
     # Reset just the source files so rerunning this script never applies a patch twice.
     for relative in (
+        "Dockerfile",
         "client/src/components/Chat/Header.tsx",
         "client/src/components/Chat/Input/Composer/Bar.tsx",
         "client/src/components/Chat/Menus/Endpoints/ModelSelector.tsx",
@@ -447,7 +470,10 @@ def main() -> None:
     ):
         run("git", "-C", str(SOURCE), "checkout", "--", relative)
     apply_composer_picker_patch()
-    run("docker", "build", "--tag", IMAGE, str(SOURCE))
+    if PLATFORM:
+        run("docker", "buildx", "build", "--platform", PLATFORM, "--load", "--tag", IMAGE, str(SOURCE))
+    else:
+        run("docker", "build", "--tag", IMAGE, str(SOURCE))
     print(f"Built {IMAGE} with the model picker in the message composer.")
 
 

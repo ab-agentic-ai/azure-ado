@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: librechat-admin-panel
+  namespace: ai-platform
+  labels:
+    app: librechat-admin-panel
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: librechat-admin-panel
+  template:
+    metadata:
+      labels:
+        app: librechat-admin-panel
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker-01
+      containers:
+        - name: admin-panel
+          image: registry.librechat.ai/librechat-ai/librechat-admin-panel:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "3000"
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: librechat-admin-runtime
+                  key: ADMIN_PANEL_SESSION_SECRET
+            - name: API_SERVER_URL
+              value: http://librechat.ai-platform.svc.cluster.local:3080
+            - name: VITE_API_BASE_URL
+              value: http://localhost:13080
+            - name: SESSION_COOKIE_SECURE
+              value: "false"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: librechat-admin-panel
+  namespace: ai-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: librechat-admin-panel
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+      protocol: TCP

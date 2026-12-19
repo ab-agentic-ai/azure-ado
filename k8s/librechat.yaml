@@ -1,0 +1,194 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ado-mcp-api
+  namespace: ai-platform
+spec:
+  type: ExternalName
+  externalName: ado-mcp-api.ai-platform-mcp.svc.cluster.local
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: librechat
+  namespace: ai-platform
+  labels:
+    app: librechat
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: librechat
+  template:
+    metadata:
+      labels:
+        app: librechat
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker-02
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: librechat
+          image: docker.io/ab-agentic-ai/librechat-composer:v0.8.9-amd64
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3080
+              protocol: TCP
+          env:
+            - name: HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: "3080"
+            - name: NODE_ENV
+              value: production
+            - name: APP_TITLE
+              value: AChat
+            - name: OPENAI_API_KEY
+              value: user_provided
+            - name: ANTHROPIC_API_KEY
+              value: user_provided
+            - name: GOOGLE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: librechat-runtime
+                  key: GOOGLE_KEY
+            - name: GOOGLE_MODELS
+              value: gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash-lite,gemini-3.6-flash,gemini-3.8-flash
+            - name: MONGO_URI
+              value: mongodb://mongodb.ai-platform-data.svc.cluster.local:27017/LibreChat
+            - name: MEILI_HOST
+              value: http://meilisearch.ai-platform-data.svc.cluster.local:7700
+            - name: MEILI_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: librechat-meili-credentials
+                  key: master-key
+            - name: RAG_API_URL
+              value: http://librechat-rag.ai-platform-data.svc.cluster.local:8000
+            - name: LIBRECHAT_TEMP_CREDENTIALS_PATH
+              value: /app/data/.env.temp
+            - name: CREDS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: librechat-runtime
+                  key: LIBRECHAT_CREDS_KEY
+            - name: CREDS_IV
+              valueFrom:
+                secretKeyRef:
+                  name: librechat-runtime
+                  key: LIBRECHAT_CREDS_IV
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: librechat-runtime
+                  key: LIBRECHAT_JWT_SECRET
+            - name: JWT_REFRESH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: librechat-runtime
+                  key: LIBRECHAT_JWT_REFRESH_SECRET
+            - name: DOMAIN_CLIENT
+              value: https://bathrooms-vids-recognised-committed.trycloudflare.com
+            - name: DOMAIN_SERVER
+              value: https://bathrooms-vids-recognised-committed.trycloudflare.com
+            - name: ADMIN_PANEL_URL
+              value: http://localhost:13000
+            - name: SESSION_COOKIE_SECURE
+              value: "true"
+            - name: ALLOW_REGISTRATION
+              value: "true"
+            - name: ALLOW_EMAIL_LOGIN
+              value: "true"
+            - name: ALLOW_UNVERIFIED_EMAIL_LOGIN
+              value: "true"
+            - name: ALLOW_SOCIAL_LOGIN
+              value: "false"
+            - name: ALLOW_SOCIAL_REGISTRATION
+              value: "false"
+            - name: NO_INDEX
+              value: "true"
+            - name: TRUST_PROXY
+              value: "1"
+            - name: SCHEDULES_SINGLE_PROCESS
+              value: "true"
+          volumeMounts:
+            - name: config
+              mountPath: /app/librechat.yaml
+              subPath: librechat.yaml
+              readOnly: true
+            - name: data
+              mountPath: /app/data
+            - name: images
+              mountPath: /app/client/public/images
+            - name: uploads
+              mountPath: /app/uploads
+            - name: logs
+              mountPath: /app/logs
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 6Gi
+      volumes:
+        - name: config
+          secret:
+            secretName: librechat-config
+            items:
+              - key: librechat.yaml
+                path: librechat.yaml
+        - name: data
+          hostPath:
+            path: /data/k8s-local-storage/librechat-data
+            type: Directory
+        - name: images
+          hostPath:
+            path: /data/k8s-local-storage/librechat-images
+            type: Directory
+        - name: uploads
+          hostPath:
+            path: /data/k8s-local-storage/librechat-uploads
+            type: Directory
+        - name: logs
+          hostPath:
+            path: /data/k8s-local-storage/librechat-logs
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: librechat
+  namespace: ai-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: librechat
+  ports:
+    - name: http
+      port: 3080
+      targetPort: http
+      protocol: TCP

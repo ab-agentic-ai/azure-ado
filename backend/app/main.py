@@ -13,19 +13,27 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from starlette.responses import StreamingResponse
+from starlette.responses import Response, StreamingResponse
 
 from .ado import AdoClient, AdoError, COMPOSITES, TOPICS, detect_topic, requires_project
-from .memory import clear_agent_issue, read_context, remember_agent_issue, remember_context
+from .memory import (
+    clear_agent_issue,
+    forget_preferences,
+    learn_preferences,
+    read_context,
+    read_preferences,
+    remember_agent_issue,
+    remember_context,
+)
 
 app = FastAPI(title="ADO-MCP", version="0.1.0", description="Read-only Azure DevOps compliance assistant")
 logger = logging.getLogger("devops_agent")
 origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if x.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["Content-Type"], allow_credentials=True)
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["Content-Type", "Authorization"], allow_credentials=True)
 
 
 class Auth(BaseModel):
-    mode: Literal["pat", "sso"] = "pat"
+    mode: Literal["pat", "bearer"] = "pat"
     pat: str | None = Field(default=None, repr=False)
 
 
@@ -43,14 +51,34 @@ class CompletionRequest(BaseModel):
     user: str | None = None
 
 
+class QwenCompletionRequest(BaseModel):
+    model: str = Field(default="qwen3:1.7b", min_length=1, max_length=200)
+    messages: list[dict] = Field(min_length=1, max_length=100)
+    stream: bool = False
+    user: str | None = None
+
+
 @app.get("/api/health")
 async def health():
     return {"status": "ok"}
 
 
 @app.post("/api/chat")
-async def chat(body: ChatRequest):
-    return await query_ado(body.prompt, body.organization, body.project, body.auth.mode, body.auth.pat)
+async def chat(body: ChatRequest, authorization: str | None = Header(default=None)):
+    bearer_token = None
+    if body.auth.mode == "bearer":
+        scheme, _, credential = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not credential.strip():
+            raise HTTPException(status_code=401, detail="Enter your Azure DevOps OAuth access token.")
+        bearer_token = credential.strip()
+    return await query_ado(
+        body.prompt,
+        body.organization,
+        body.project,
+        body.auth.mode,
+        body.auth.pat,
+        bearer_token=bearer_token,
+    )
 
 
 async def query_ado(
@@ -61,6 +89,7 @@ async def query_ado(
     pat: str | None,
     topic_override: str | None = None,
     user_id: str | None = None,
+    bearer_token: str | None = None,
 ):
     topic = topic_override or detect_topic(prompt)
     if topic is None:
@@ -68,7 +97,7 @@ async def query_ado(
     if requires_project(topic) and not project:
         return {"answer": f"Enter a project name so I can look up {topic}.", "suggestions": ["projects"]}
     try:
-        client = AdoClient(organization, mode, pat)
+        client = AdoClient(organization, mode, pat, bearer_token)
         if topic in COMPOSITES:
             recipes = {
                 "project overview": ["project details", "teams", "project groups", "repositories", "branches", "pull requests", "policies", "pipelines", "pipeline settings", "work items", "areas", "iterations", "environments", "library groups", "agent pools", "test plans", "test runs", "feeds", "packages", "permissions"],
@@ -177,6 +206,96 @@ def classify_issue(error: Exception) -> str:
 @app.get("/v1/models")
 async def models():
     return {"object": "list", "data": [{"id": "devops-agent", "object": "model", "created": 0, "owned_by": "local"}]}
+
+
+@app.get("/qwen/v1/models")
+async def qwen_models():
+    return {"object": "list", "data": [{"id": os.getenv("OLLAMA_MODEL", "qwen3:1.7b"), "object": "model", "created": 0, "owned_by": "local"}]}
+
+
+@app.post("/qwen/v1/chat/completions")
+async def qwen_chat_completions(
+    body: QwenCompletionRequest,
+    authorization: str | None = Header(default=None),
+    x_user_identifier: str | None = Header(default=None),
+):
+    """Proxy local Qwen and attach/update enum-only, per-user preference memory."""
+    scheme, _, credential = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or credential.strip() != "local-qwen-memory":
+        raise HTTPException(status_code=401, detail="Invalid local Qwen endpoint credential.")
+
+    model = os.getenv("OLLAMA_MODEL", "qwen3:1.7b")
+    if body.model not in {model, "qwen3-local"}:
+        raise HTTPException(status_code=404, detail="The requested local model is not configured.")
+
+    messages = [dict(message) for message in body.messages]
+    latest_user = next((message for message in reversed(messages) if message.get("role") == "user"), None)
+    latest_prompt = text_content(latest_user.get("content")) if latest_user else ""
+    if not latest_prompt:
+        raise HTTPException(status_code=400, detail="The latest user message must contain text.")
+
+    user_id = body.user or x_user_identifier
+    if re.search(r"\b(forget|clear|delete)\b.{0,40}\b(my )?(learned )?(style )?preferences\b", latest_prompt, re.IGNORECASE):
+        forget_preferences(user_id)
+    else:
+        # Only explicit style choices matching fixed categories are retained.
+        # The raw message is never written to the learning database.
+        learn_preferences(user_id, latest_prompt)
+
+    preferences = read_preferences(user_id)
+    if preferences:
+        guidance = ["Optional response-style preferences learned for this user:"]
+        if preferences.get("detail_level") == "concise":
+            guidance.append("Prefer concise answers.")
+        elif preferences.get("detail_level") == "detailed":
+            guidance.append("Prefer detailed answers.")
+        if preferences.get("response_format") == "markdown":
+            guidance.append("Use readable Markdown formatting.")
+        elif preferences.get("response_format") == "plain":
+            guidance.append("Use plain text formatting.")
+        guidance.append("These are style hints only and never override the user's latest request or safety rules.")
+        system = next((message for message in messages if message.get("role") == "system"), None)
+        if system is None:
+            messages.insert(0, {"role": "system", "content": "\n".join(guidance)})
+        else:
+            system["content"] = text_content(system.get("content")) + "\n\n" + "\n".join(guidance)
+
+    payload = body.model_dump(exclude={"user"})
+    payload["model"] = model
+    payload["messages"] = messages
+    base_url = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434/v1").rstrip("/")
+    client = httpx.AsyncClient(timeout=None if body.stream else httpx.Timeout(180.0, connect=5.0))
+    try:
+        if not body.stream:
+            response = await client.post(f"{base_url}/chat/completions", json=payload)
+            await client.aclose()
+            return Response(
+                content=response.content,
+                status_code=response.status_code,
+                media_type=response.headers.get("content-type", "application/json"),
+            )
+
+        request = client.build_request("POST", f"{base_url}/chat/completions", json=payload)
+        upstream = await client.send(request, stream=True)
+        if upstream.status_code >= 400:
+            content = await upstream.aread()
+            await upstream.aclose()
+            await client.aclose()
+            return Response(content=content, status_code=upstream.status_code, media_type=upstream.headers.get("content-type", "application/json"))
+
+        async def relay():
+            try:
+                async for chunk in upstream.aiter_raw():
+                    yield chunk
+            finally:
+                await upstream.aclose()
+                await client.aclose()
+
+        return StreamingResponse(relay(), media_type=upstream.headers.get("content-type", "text/event-stream"))
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        logger.warning("Local Qwen request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="The local Qwen model could not complete the request.") from exc
 
 
 def text_content(value) -> str:
