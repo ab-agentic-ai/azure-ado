@@ -1,0 +1,109 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ado-mcp-api
+  namespace: ai-platform-mcp
+  labels:
+    app: ado-mcp-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ado-mcp-api
+  # The app writes per-user SQLite memory on node-local storage. Avoid two
+  # API pods opening that file simultaneously during a rollout.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: ado-mcp-api
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker-02
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: ado-mcp-api
+          image: __IMAGE__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          env:
+            - name: HOME
+              value: /tmp
+            - name: ADO_ORGANIZATION
+              value: ab-org
+            - name: OLLAMA_BASE_URL
+              value: http://ollama.ai-platform-mcp.svc.cluster.local:11434/v1
+            - name: OLLAMA_MODEL
+              value: qwen3.5:4b
+            - name: OLLAMA_ALLOWED_MODELS
+              value: qwen3.5:4b,qwen3.5:9b
+            - name: DEVOPS_AGENT_MEMORY_DB
+              value: /data/devops-agent-memory.sqlite3
+            - name: CHAT_MEMORY_ENABLED
+              value: "true"
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: persistent-data
+              mountPath: /data
+      volumes:
+        - name: persistent-data
+          hostPath:
+            path: /data/k8s-local-storage/ado-mcp-api/secrets
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ado-mcp-api
+  namespace: ai-platform-mcp
+  labels:
+    app: ado-mcp-api
+spec:
+  type: ClusterIP
+  selector:
+    app: ado-mcp-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP

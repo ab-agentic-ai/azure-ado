@@ -96,6 +96,19 @@ docker compose -f docker-compose.yml -f docker-compose.librechat.yml --profile l
 
 Run `python3 scripts/start_librechat.py` to start it again. This starts a fresh Quick Tunnel, so use the newly printed URL.
 
+## Azure DevOps pipeline: build and deploy the ADO API
+
+`azure-pipelines.yml` builds the backend image for the Kubernetes workers' `linux/amd64` architecture, pushes an immutable commit-SHA tag to Docker Hub, then deploys that image to `ai-platform-mcp` from a self-hosted agent that can reach the private ESXi cluster. It runs on changes to `backend/`, the API manifest, or the pipeline file, and only publishes/deploys `main`.
+
+One-time Azure DevOps setup:
+
+1. Create a Docker Registry service connection named `dockerhub-ab-agentic-ai` for the Docker Hub account that can push `ab-agentic-ai/ado-mcp-api`. The Kubernetes nodes must be able to pull that repository; make it public or configure an image-pull Secret in the namespace.
+2. Install an Azure Pipelines self-hosted agent in the `ESXi-Kubernetes` agent pool on the control-plane VM (or another machine with network access to the cluster API). Azure's hosted agents cannot reach this private cluster. Protect the `main` branch and restrict this agent pool to the deployment pipeline.
+3. As a Kubernetes administrator, apply `k8s/ado-pipeline-rbac.yaml` once. Create a Kubernetes service connection named `esxi-ado-mcp` for that namespace-scoped service account and the private API endpoint. Keep its token in the Azure DevOps service connection; do not put it in Git or pipeline YAML. The service account can patch only the named API Deployment and Service, plus read Pods and ReplicaSets; it has no direct permission to read Kubernetes Secrets. Because Deployment changes can indirectly mount namespace Secrets into Pods, protect `main`, restrict who can edit/approve the pipeline, and authorize the service connection only for this pipeline.
+4. Create the Azure DevOps environment `esxi-ai-platform-mcp` and add any deployment approval/checks you want. Create a pipeline in `ab-org` pointing to this repository's `azure-pipelines.yml`, then authorize only the two service connections above for that pipeline.
+
+The API manifest preserves the existing worker02 memory directory at `/data/k8s-local-storage/ado-mcp-api/secrets`; the path must exist and be writable by UID/GID 1000. The deployment uses `Recreate` because the API has a single SQLite memory file on node-local storage. Each successful deployment briefly interrupts API requests. The pipeline does not deploy LibreChat, Ollama, or other cluster services.
+
 ## GitHub Pages
 
 GitHub Pages is not used for LibreChat. The UI needs the LibreChat server and database, so it is served by the Docker stack instead. The Pages workflow has been removed and the repository Pages site disabled.

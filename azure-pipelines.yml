@@ -1,0 +1,105 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - backend/**
+      - k8s/ado-mcp-api.yaml
+      - azure-pipelines.yml
+
+pr: none
+
+variables:
+  imageRepository: ab-agentic-ai/ado-mcp-api
+  registryHost: docker.io
+  dockerRegistryServiceConnection: dockerhub-ab-agentic-ai
+  kubernetesServiceConnection: esxi-ado-mcp
+  kubernetesNamespace: ai-platform-mcp
+
+stages:
+  - stage: BuildAndPublish
+    displayName: Build and publish backend image
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: Build
+        displayName: Build AMD64 image
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            clean: true
+
+          - task: Docker@2
+            displayName: Authenticate to Docker Hub
+            inputs:
+              command: login
+              containerRegistry: $(dockerRegistryServiceConnection)
+
+          - bash: |
+              set -euo pipefail
+              image="$(registryHost)/$(imageRepository):$(Build.SourceVersion)"
+              docker buildx build \
+                --platform linux/amd64 \
+                --pull \
+                --provenance=false \
+                --tag "$image" \
+                --push \
+                backend
+              echo "Published $image"
+            displayName: Build and push immutable commit tag
+
+          - task: Docker@2
+            displayName: Sign out from Docker Hub
+            condition: always()
+            inputs:
+              command: logout
+              containerRegistry: $(dockerRegistryServiceConnection)
+
+  - stage: Deploy
+    displayName: Deploy backend to ESXi Kubernetes
+    dependsOn: BuildAndPublish
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployAdoMcpApi
+        displayName: Roll out ADO MCP API
+        environment: esxi-ai-platform-mcp
+        pool:
+          name: ESXi-Kubernetes
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  clean: true
+
+                - bash: |
+                    set -euo pipefail
+                    sed "s|__IMAGE__|${IMAGE_REF}|g" k8s/ado-mcp-api.yaml > "${RENDERED_MANIFEST}"
+                    if grep -q '__IMAGE__' "${RENDERED_MANIFEST}"; then
+                      echo "Manifest image substitution failed" >&2
+                      exit 1
+                    fi
+                  displayName: Render immutable image tag
+                  env:
+                    IMAGE_REF: $(registryHost)/$(imageRepository):$(Build.SourceVersion)
+                    RENDERED_MANIFEST: $(Agent.TempDirectory)/ado-mcp-api.yaml
+
+                - task: Kubernetes@1
+                  displayName: Apply backend manifest
+                  inputs:
+                    connectionType: Kubernetes Service Connection
+                    kubernetesServiceEndpoint: $(kubernetesServiceConnection)
+                    command: apply
+                    useConfigurationFile: true
+                    configuration: $(Agent.TempDirectory)/ado-mcp-api.yaml
+                    namespace: $(kubernetesNamespace)
+
+                - task: Kubernetes@1
+                  displayName: Wait for backend rollout
+                  inputs:
+                    connectionType: Kubernetes Service Connection
+                    kubernetesServiceEndpoint: $(kubernetesServiceConnection)
+                    command: rollout
+                    arguments: status deployment/ado-mcp-api --timeout=240s
+                    namespace: $(kubernetesNamespace)
