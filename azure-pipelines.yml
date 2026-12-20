@@ -5,13 +5,16 @@ trigger:
   paths:
     include:
       - backend/**
+      - frontend/**
       - k8s/ado-mcp-api.yaml
+      - k8s/achat-web.yaml
       - azure-pipelines.yml
 
 pr: none
 
 variables:
   imageRepository: ab-agentic-ai/ado-mcp-api
+  webImageRepository: ab-agentic-ai/achat-web
   registryHost: docker.io
   dockerRegistryServiceConnection: dockerhub-ab-agentic-ai
   kubernetesServiceConnection: esxi-ado-mcp
@@ -94,7 +97,6 @@ stages:
                     useConfigurationFile: true
                     configuration: $(Agent.TempDirectory)/ado-mcp-api.yaml
                     namespace: $(kubernetesNamespace)
-
                 - task: Kubernetes@1
                   displayName: Wait for backend rollout
                   inputs:
@@ -102,4 +104,80 @@ stages:
                     kubernetesServiceEndpoint: $(kubernetesServiceConnection)
                     command: rollout
                     arguments: status deployment/ado-mcp-api --timeout=240s
+                    namespace: $(kubernetesNamespace)
+
+  - stage: BuildAndPublishWeb
+    displayName: Build and publish AChat web image
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: BuildWeb
+        displayName: Build AMD64 web image
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            clean: true
+          - task: Docker@2
+            displayName: Authenticate to Docker Hub
+            inputs:
+              command: login
+              containerRegistry: $(dockerRegistryServiceConnection)
+          - bash: |
+              set -euo pipefail
+              image="$(registryHost)/$(webImageRepository):$(Build.SourceVersion)"
+              docker buildx build --platform linux/amd64 --pull --provenance=false --tag "$image" --push frontend
+              echo "Published $image"
+            displayName: Build and push immutable AChat web image
+          - task: Docker@2
+            displayName: Sign out from Docker Hub
+            condition: always()
+            inputs:
+              command: logout
+              containerRegistry: $(dockerRegistryServiceConnection)
+
+  - stage: DeployWeb
+    displayName: Deploy AChat web to ESXi Kubernetes
+    dependsOn:
+      - Deploy
+      - BuildAndPublishWeb
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployAchatWeb
+        displayName: Roll out AChat web
+        environment: esxi-ai-platform-mcp
+        pool:
+          name: ESXi-Kubernetes
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  clean: true
+                - bash: |
+                    set -euo pipefail
+                    sed "s|__IMAGE__|${IMAGE_REF}|g" k8s/achat-web.yaml > "${RENDERED_MANIFEST}"
+                    if grep -q '__IMAGE__' "${RENDERED_MANIFEST}"; then
+                      echo "Manifest image substitution failed" >&2
+                      exit 1
+                    fi
+                  displayName: Render immutable AChat image tag
+                  env:
+                    IMAGE_REF: $(registryHost)/$(webImageRepository):$(Build.SourceVersion)
+                    RENDERED_MANIFEST: $(Agent.TempDirectory)/achat-web.yaml
+                - task: Kubernetes@1
+                  displayName: Apply AChat web manifest
+                  inputs:
+                    connectionType: Kubernetes Service Connection
+                    kubernetesServiceEndpoint: $(kubernetesServiceConnection)
+                    command: apply
+                    useConfigurationFile: true
+                    configuration: $(Agent.TempDirectory)/achat-web.yaml
+                    namespace: $(kubernetesNamespace)
+                - task: Kubernetes@1
+                  displayName: Wait for AChat web rollout
+                  inputs:
+                    connectionType: Kubernetes Service Connection
+                    kubernetesServiceEndpoint: $(kubernetesServiceConnection)
+                    command: rollout
+                    arguments: status deployment/achat-web --timeout=240s
                     namespace: $(kubernetesNamespace)

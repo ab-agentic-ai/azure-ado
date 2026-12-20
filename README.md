@@ -57,6 +57,12 @@ Quick Tunnel URLs are temporary and change when the tunnel restarts. Run the scr
 
 Only LibreChat is exposed through Cloudflare. The ADO API and MongoDB ports are not public. Account registration is enabled; new users receive the regular `USER` role.
 
+## Custom AChat React and React Native clients
+
+The custom React web client is built as `docker.io/ab-agentic-ai/achat-web` and can run in ESXi Kubernetes beside LibreChat. Nginx serves the static app and proxies `/api` to the existing ADO API Service. The Expo React Native client is in `mobile/` and uses that same API; see [mobile/README.md](mobile/README.md). For rollout, pipeline, tunnel switch, and rollback steps, see [docs/achat-kubernetes-cutover.md](docs/achat-kubernetes-cutover.md).
+
+This is not yet a full account-system replacement: it does not carry over LibreChat users, admin approval, password resets, marketplace agent visibility, or chat history. Keep LibreChat and its data until those requirements are implemented and the new app is validated.
+
 The LibreChat Admin Panel is available locally on the Mac mini at `http://127.0.0.1:3000`. It is bound to loopback and is not exposed through Cloudflare. Sign in with the existing LibreChat administrator account, then open **Users** to list and count registered users.
 
 ## Create your LibreChat account

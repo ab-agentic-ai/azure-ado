@@ -27,7 +27,7 @@ spec:
             - tunnel
             - --no-autoupdate
             - --url
-            - http://librechat.ai-platform.svc.cluster.local:3080
+            - http://achat-web.ai-platform-mcp.svc.cluster.local:80
           resources:
             requests:
               cpu: 50m

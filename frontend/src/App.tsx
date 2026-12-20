@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Activity, ArrowUp, ArrowUpRight, Bot, Check, ChevronDown, CircleHelp, Command, Database, FolderGit2, KeyRound, LockKeyhole, MessageSquareText, PanelLeftClose, ShieldCheck, Sparkles, UsersRound, Workflow, X } from 'lucide-react'
+import { Activity, ArrowUp, ArrowUpRight, Bot, Check, ChevronDown, CircleHelp, Command, Database, FolderGit2, KeyRound, LockKeyhole, MessageSquareText, PanelLeftClose, ShieldCheck, Sparkles, SunMoon, UsersRound, Workflow, X } from 'lucide-react'
 
 type Reply = { answer: string; data?: Record<string, unknown>[]; error?: boolean; suggestions?: string[]; truncated?: boolean }
 type Message = { role: 'user' | 'assistant'; text: string; data?: Record<string, unknown>[]; error?: boolean; time: string }
@@ -22,7 +22,7 @@ const initialMessage: Message = {
 function timeLabel() { return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date()) }
 
 export default function App() {
-  const [apiBase, setApiBase] = useState(window.ADO_MCP_CONFIG?.apiBaseUrl || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000')
+  const [apiBase, setApiBase] = useState(window.ADO_MCP_CONFIG?.apiBaseUrl ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000')
   const [organization, setOrganization] = useState('ab-org')
   const [project, setProject] = useState('')
   const [mode, setMode] = useState<'pat' | 'bearer'>('pat')
@@ -34,7 +34,10 @@ export default function App() {
   const [connected, setConnected] = useState(false)
   const [showSettings, setShowSettings] = useState(true)
   const [health, setHealth] = useState<'checking' | 'online' | 'offline'>('checking')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
 
   useEffect(() => {
     let alive = true
@@ -82,7 +85,7 @@ export default function App() {
     <main className="main-pane">
       <header className="topbar">
         <div className="breadcrumbs"><span>Workspace</span><span className="slash">/</span><strong>ADO-MCP</strong><ChevronDown size={14} /></div>
-        <div className="top-actions"><div className={`service-pill ${health}`}><span className="pulse" />{health === 'online' ? 'API online' : health === 'offline' ? 'API offline' : 'Checking API'}</div><button className="icon-button" title="Connection settings" onClick={() => setShowSettings(!showSettings)}><PanelLeftClose size={17} /></button></div>
+        <div className="top-actions"><div className={`service-pill ${health}`}><span className="pulse" />{health === 'online' ? 'API online' : health === 'offline' ? 'API offline' : 'Checking API'}</div><button className="icon-button" title={`Switch to ${theme === 'light' ? 'dark' : 'light'} appearance`} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}><SunMoon size={17} /></button><button className="icon-button" title="Connection settings" onClick={() => setShowSettings(!showSettings)}><PanelLeftClose size={17} /></button></div>
       </header>
 
       <section className="conversation" ref={scrollRef}>

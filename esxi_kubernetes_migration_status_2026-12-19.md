@@ -540,3 +540,21 @@ and configure a stable Cloudflare hostname.
   token at 8.73 seconds (cold load), complete response at 8.82 seconds. A
   warm model should avoid the cold-load delay; longer responses still depend
   on the worker's CPU throughput.
+
+## 18. Custom AChat client rollout preparation — 20 December 2026
+
+- Added a Tahoe-inspired React web client container (`frontend/Dockerfile`),
+  an in-cluster `/api` proxy, and the `k8s/achat-web.yaml` Deployment/Service.
+- Extended `azure-pipelines.yml` to build/push the AMD64 web image and roll it
+  out after the existing ADO API stage. Extended the named-resource RBAC for
+  the AChat Deployment and Service.
+- Updated the Cloudflare Quick Tunnel manifest to target AChat. The existing
+  LibreChat Deployment and data volumes are retained for rollback.
+- Added a React Native Expo client under `mobile/`, using the same ADO API.
+- Not deployed from this workstation: SSH to the configured control-plane
+  host `192.168.29.99` timed out, and Docker CLI is unavailable here. The
+  pipeline and tunnel manifest therefore still need to be applied through
+  their authorized ESXi/Azure DevOps paths.
+- AChat does not yet replace LibreChat's account approvals, password reset,
+  Marketplace access controls, or chat history. Keep LibreChat as the active
+  user service until these features are migrated and verified.

@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "AChat",
+    "slug": "achat-mobile",
+    "scheme": "achat",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "plugins": ["expo-router"],
+    "experiments": { "typedRoutes": true },
+    "ios": { "supportsTablet": true, "bundleIdentifier": "ai.abagentic.achat" },
+    "android": { "package": "ai.abagentic.achat", "edgeToEdgeEnabled": true }
+  }
+}
