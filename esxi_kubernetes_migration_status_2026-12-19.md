@@ -558,3 +558,21 @@ and configure a stable Cloudflare hostname.
 - AChat does not yet replace LibreChat's account approvals, password reset,
   Marketplace access controls, or chat history. Keep LibreChat as the active
   user service until these features are migrated and verified.
+
+## 19. AChat cutover and Kubernetes cleanup — 20 December 2026
+
+- Deployed the updated AChat React UI to `ai-platform-mcp/achat-web` and
+  confirmed both replicas are ready. The Cloudflare Quick Tunnel targets the
+  AChat Service. The current hostname is temporary and is available from the
+  tunnel pod logs.
+- Removed the old LibreChat application and admin-panel Deployments/Services
+  from the active UI path. Also removed the orphaned `librechat-admin-panel`
+  Service and the idle `librechat-volume-transfer` pod.
+- Kept the old MongoDB, PostgreSQL, Meilisearch, RAG workloads, credentials,
+  PVC, and persistent files. The 100 GiB PVC uses a `Retain` local PV and its
+  node path is shared with other data; broad deletion or clearing the PV path
+  was not performed.
+- `docs/achat-kubernetes-cutover.md` and the README now describe the current
+  AChat deployment and retained legacy data accurately.
+- The UI is currently served from nginx plus ConfigMaps. A pipeline rollout
+  should replace this bootstrap with the versioned container image.
